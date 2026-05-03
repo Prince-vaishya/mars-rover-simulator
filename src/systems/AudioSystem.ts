@@ -20,16 +20,22 @@ export class AudioSystem {
   private motorGain:  GainNode           | null = null
 
   constructor() {
-    const resume = () => {
-      if (this.ctx) return
-      this.ctx = new AudioContext()
-      this.buildWind()
-      this.buildMotor()
-      window.removeEventListener('keydown',      resume)
-      window.removeEventListener('pointerdown',  resume)
+    // Called on every gesture so a suspended context (common on iOS) gets resumed.
+    const unlock = () => {
+      if (!this.ctx) {
+        this.ctx = new AudioContext()
+        this.buildWind()
+        this.buildMotor()
+      }
+      // iOS suspends AudioContext even when created inside a gesture handler —
+      // explicitly resume on every touch/click until it's running.
+      if (this.ctx.state === 'suspended') {
+        void this.ctx.resume()
+      }
     }
-    window.addEventListener('keydown',     resume, { once: false })
-    window.addEventListener('pointerdown', resume, { once: false })
+    window.addEventListener('keydown',    unlock)
+    window.addEventListener('pointerdown', unlock)
+    window.addEventListener('touchstart',  unlock, { passive: true })
   }
 
   /** Called every frame. `speed` is 0–10 (always positive). */
