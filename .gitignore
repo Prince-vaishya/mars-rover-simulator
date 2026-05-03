@@ -1,0 +1,8 @@
+node_modules/
+dist/
+
+# Environment variables — contains your NASA API key, never commit this
+.env
+.env.local
+
+docs

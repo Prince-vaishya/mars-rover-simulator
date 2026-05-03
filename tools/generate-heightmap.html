@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Mars Heightmap Generator</title>
+  <style>
+    body { background: #111; color: #ff6b35; font-family: monospace; padding: 24px; }
+    h2   { margin-bottom: 8px; }
+    p    { opacity: 0.7; margin-bottom: 16px; font-size: 13px; }
+    canvas { border: 1px solid #333; display: block; margin-bottom: 16px; }
+    button {
+      background: #ff6b35; color: #000; border: none;
+      padding: 10px 24px; font-size: 14px; font-family: monospace;
+      cursor: pointer; letter-spacing: 1px;
+    }
+    button:hover { background: #ff9960; }
+  </style>
+</head>
+<body>
+  <h2>Mars Heightmap Generator</h2>
+  <p>
+    Generates a 1024×1024 grayscale heightmap PNG using the same Perlin FBM algorithm
+    as the game, but with extra crater features for a more Mars-like look.<br>
+    Place the downloaded file in <code>public/assets/heightmaps/mola_region.png</code>.
+  </p>
+
+  <canvas id="preview" width="512" height="512"></canvas>
+  <button onclick="downloadHeightmap()">Download mola_region.png</button>
+
+  <script>
+    // ── Perlin Noise (identical algorithm to TerrainNoise.ts) ──────────────
+
+    function makeNoise(seed) {
+      const gradX = new Float32Array(256)
+      const gradY = new Float32Array(256)
+      const perm  = new Uint8Array(512)
+      let s = seed >>> 0
+      const rand = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 0xffffffff }
+
+      for (let i = 0; i < 256; i++) {
+        const a = rand() * Math.PI * 2
+        gradX[i] = Math.cos(a); gradY[i] = Math.sin(a)
+      }
+      const p = new Uint8Array(256)
+      for (let i = 0; i < 256; i++) p[i] = i
+      for (let i = 255; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        [p[i], p[j]] = [p[j], p[i]]
+      }
+      for (let i = 0; i < 512; i++) perm[i] = p[i & 255]
+
+      const fade = t => t * t * t * (t * (t * 6 - 15) + 10)
+      const dot  = (h, x, y) => gradX[h & 255] * x + gradY[h & 255] * y
+      const mix  = (a, b, t) => a + (b - a) * t
+
+      function noise(x, y) {
+        const X = Math.floor(x) & 255, Y = Math.floor(y) & 255
+        const xf = x - Math.floor(x),  yf = y - Math.floor(y)
+        const u  = fade(xf), v = fade(yf)
+        const aa = perm[perm[X]+Y], ab = perm[perm[X]+Y+1]
+        const ba = perm[perm[X+1]+Y], bb = perm[perm[X+1]+Y+1]
+        const x1 = mix(dot(aa, xf, yf),     dot(ba, xf-1, yf),     u)
+        const x2 = mix(dot(ab, xf, yf-1),   dot(bb, xf-1, yf-1),   u)
+        return mix(x1, x2, v)
+      }
+
+      function fbm(x, y, octaves = 7) {
+        let v = 0, amp = 1, freq = 1, maxV = 0
+        for (let i = 0; i < octaves; i++) {
+          v    += noise(x * freq, y * freq) * amp
+          maxV += amp; amp *= 0.5; freq *= 2
+        }
+        return (v / maxV) / 1.4 * 0.5 + 0.5
+      }
+
+      return { fbm }
+    }
+
+    // ── Crater generator ───────────────────────────────────────────────────
+
+    function addCraters(data, width, height, count, seed) {
+      let s = seed >>> 0
+      const rnd = () => { s = (Math.imul(s, 22695477) + 1) >>> 0; return s / 0xffffffff }
+
+      for (let c = 0; c < count; c++) {
+        const cx = rnd() * width
+        const cy = rnd() * height
+        const r  = 20 + rnd() * 80   // crater radius in pixels
+        const depth = 0.08 + rnd() * 0.12
+
+        for (let dy = -r * 1.5; dy <= r * 1.5; dy++) {
+          for (let dx = -r * 1.5; dx <= r * 1.5; dx++) {
+            const px = Math.round(cx + dx)
+            const py = Math.round(cy + dy)
+            if (px < 0 || py < 0 || px >= width || py >= height) continue
+            const dist = Math.sqrt(dx * dx + dy * dy) / r
+
+            let delta = 0
+            if (dist < 0.85) {
+              // Inside bowl — subtract height
+              delta = -depth * (1 - (dist / 0.85) * (dist / 0.85))
+            } else if (dist < 1.2) {
+              // Rim — add a raised ring
+              const t = (dist - 0.85) / 0.35
+              delta = depth * 0.4 * Math.sin(t * Math.PI)
+            }
+
+            const idx = py * width + px
+            data[idx] = Math.max(0, Math.min(1, data[idx] + delta))
+          }
+        }
+      }
+    }
+
+    // ── Main: generate the 1024×1024 heightmap ────────────────────────────
+
+    function generateHeightmap(W, H) {
+      const noise = makeNoise(12345)
+      const data  = new Float32Array(W * H)
+
+      // Base terrain: large-scale FBM (mountains and plains)
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          const u = x / W, v = y / H
+          // Layer 1: large features (scale 2.5)
+          const h1 = noise.fbm(u * 2.5, v * 2.5, 6)
+          // Layer 2: medium ridges (scale 6)
+          const h2 = noise.fbm(u * 6 + 50, v * 6 + 50, 4) * 0.3
+          data[y * W + x] = h1 * 0.7 + h2 * 0.3
+        }
+      }
+
+      // Add ~30 impact craters of varying sizes
+      addCraters(data, W, H, 30, 99999)
+
+      // Normalise to 0..1
+      let minH = Infinity, maxH = -Infinity
+      for (const v of data) { if (v < minH) minH = v; if (v > maxH) maxH = v }
+      const range = maxH - minH
+      for (let i = 0; i < data.length; i++) data[i] = (data[i] - minH) / range
+
+      return data
+    }
+
+    // ── Draw to canvas + download ─────────────────────────────────────────
+
+    const OUTPUT_SIZE = 1024
+
+    function drawToCanvas(canvas, data, W) {
+      const ctx = canvas.getContext('2d')
+      const img = ctx.createImageData(canvas.width, canvas.height)
+      const scale = W / canvas.width
+
+      for (let y = 0; y < canvas.height; y++) {
+        for (let x = 0; x < canvas.width; x++) {
+          const sx  = Math.floor(x * scale)
+          const sy  = Math.floor(y * scale)
+          const val = Math.floor(data[sy * W + sx] * 255)
+          const i   = (y * canvas.width + x) * 4
+          img.data[i] = img.data[i+1] = img.data[i+2] = val
+          img.data[i+3] = 255
+        }
+      }
+      ctx.putImageData(img, 0, 0)
+    }
+
+    // Generate on page load and draw the preview
+    const W    = OUTPUT_SIZE
+    const H    = OUTPUT_SIZE
+    const data = generateHeightmap(W, H)
+    const prev = document.getElementById('preview')
+    drawToCanvas(prev, data, W)
+
+    function downloadHeightmap() {
+      // Draw at full 1024×1024 to an offscreen canvas, then export as PNG
+      const off = document.createElement('canvas')
+      off.width = off.height = OUTPUT_SIZE
+      drawToCanvas(off, data, W)
+      const a   = document.createElement('a')
+      a.href     = off.toDataURL('image/png')
+      a.download = 'mola_region.png'
+      a.click()
+    }
+  </script>
+</body>
+</html>
