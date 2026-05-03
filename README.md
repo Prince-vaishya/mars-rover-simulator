@@ -85,16 +85,6 @@ MarsRover/
 
 ---
 
-## Build Phases
-
-| Phase | Status | What it adds |
-|---|---|---|
-| 1 — Foundation | ✅ Done | Rover box, WASD movement, dual camera |
-| 2 — Terrain | ✅ Done | MOLA heightmap, Perlin noise fallback, surface following, slope detection |
-| 3 — Physics | ✅ Done | Rapier physics world, momentum + friction, Mars gravity/airborne, 50 rocks, collision push-out, detailed 6-wheel rover mesh |
-| 4 — Systems | 🔜 Next | Battery, missions, NASA photo scans, HUD, mini-map |
-
----
 
 ## Data Sources
 
