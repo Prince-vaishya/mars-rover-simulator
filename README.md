@@ -101,8 +101,3 @@ MarsRover/
 - [TypeScript](https://www.typescriptlang.org/) — type safety
 - [Vite](https://vitejs.dev/) — dev server and bundler
 
----
-
-## Architecture Overview
-
-See [`docs/HOW_IT_WORKS.md`](docs/HOW_IT_WORKS.md) for a full explanation of every system, design decision, and concept used in this project.
